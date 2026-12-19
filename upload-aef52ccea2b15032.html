@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>😋알리맛집</title>
+<style>
+  body { font-family: sans-serif; background:#f4f4f6; margin:0; padding:16px; }
+  .chips { display:flex; gap:8px; overflow-x:auto; padding:8px 0; }
+  .chip { padding:8px 14px; border-radius:999px; border:1px solid #b9b3d6;
+          background:#fff; color:#222; white-space:nowrap; cursor:pointer;
+          font-size:15px; flex-shrink:0; }
+  .chip.on { background:#8f86c9; color:#fff; }
+  .card { background:#fff; border-radius:14px; padding:14px; margin:10px 0; }
+</style>
+</head>
+<body>
+<h1>😋알리맛집</h1>
+<div class="chips" id="kinds"></div>
+<div class="chips" id="distances"></div>
+<div class="chips" id="sorts"></div>
+<div id="list">위치를 읽는 중…</div>
+
+<script>
+// 카카오디벨로퍼스에서 받은 "JavaScript 키"를 아래 따옴표 안에 붙여넣으세요. (REST API 키 아님)
+const KAKAO_KEY = "여기에_카카오_JavaScript_키";
+const KINDS = ["전체","한식","일식","중식","양식","분식","고기","해산물","카페","브런치"];
+const KEYWORD = { 고기:"고기집", 해산물:"횟집", 카페:"카페", 브런치:"브런치" };
+let kind = "전체", radius = 1000, sort = "distance", pos = null;
+let places = null, searchNo = 0;
+
+function say(msg) { document.getElementById("list").textContent = msg; }
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+}
+function chips(el, items, get, set) {
+  el.innerHTML = "";
+  items.forEach(it => {
+    const b = document.createElement("button");
+    b.className = "chip" + (get() === it.v ? " on" : "");
+    b.textContent = it.label;
+    b.onclick = () => {
+      const left = el.scrollLeft;
+      set(it.v); render(); el.scrollLeft = left; search();
+    };
+    el.appendChild(b);
+  });
+}
+function render() {
+  chips(document.getElementById("kinds"),
+    KINDS.map(k => ({v:k, label:k})), () => kind, v => kind = v);
+  chips(document.getElementById("distances"),
+    [1000,2000,3000].map(r => ({v:r, label:(r/1000)+"km 이내"})),
+    () => radius, v => radius = v);
+  chips(document.getElementById("sorts"),
+    [{v:"distance", label:"가까운 순"}, {v:"accuracy", label:"정확도순"}],
+    () => sort, v => sort = v);
+}
+
+// 카카오 검색 도구 불러오기
+function loadKakao() {
+  return new Promise((ok, fail) => {
+    if (KAKAO_KEY.startsWith("여기에")) return fail("카카오 JavaScript 키를 먼저 넣어 주세요.");
+    const s = document.createElement("script");
+    s.src = "https://dapi.kakao.com/v2/maps/sdk.js?appkey="
+      + encodeURIComponent(KAKAO_KEY) + "&libraries=services&autoload=false";
+    s.onload = () => kakao.maps.load(() => { places = new kakao.maps.services.Places(); ok(); });
+    s.onerror = () => fail("카카오에 연결하지 못했어요. 키, 등록한 도메인, 카카오맵 사용 설정(ON)을 확인해 주세요.");
+    document.head.appendChild(s);
+  });
+}
+// 현재 위치 읽기
+function readPosition() {
+  return new Promise((ok, fail) => {
+    if (!navigator.geolocation) return fail("이 브라우저에서는 위치를 쓸 수 없어요.");
+    navigator.geolocation.getCurrentPosition(
+      p => { pos = { lat:p.coords.latitude, lng:p.coords.longitude }; ok(); },
+      e => fail(e.code === 1
+        ? "위치 권한이 꺼져 있어요. 브라우저 설정에서 위치를 허용한 뒤 새로고침해 주세요."
+        : "위치를 읽지 못했어요. 잠시 뒤 새로고침해 주세요."),
+      { enableHighAccuracy:true, timeout:15000, maximumAge:60000 });
+  });
+}
+
+function search() {
+  if (!pos || !places) return;
+  const q = KEYWORD[kind] || (kind === "전체" ? "맛집" : kind);
+  const no = ++searchNo;
+  say("찾는 중…");
+  places.keywordSearch(q, (data, status) => {
+    if (no !== searchNo) return; // 그사이 다른 버튼을 눌렀으면 옛 결과는 버림
+    const S = kakao.maps.services.Status;
+    if (status === S.ZERO_RESULT) return say("근처에 가게가 없어요. 거리를 넓혀 보세요.");
+    if (status !== S.OK) return say("검색 중에 오류가 났어요. 잠시 뒤 다시 눌러 주세요.");
+    document.getElementById("list").innerHTML = data.map(p => `
+      <div class="card">
+        <b>${esc(p.place_name)}</b> · ${esc(p.distance)}m<br>
+        ${esc(p.category_name)}<br>${esc(p.road_address_name || p.address_name)}<br>
+        <a href="${esc(p.place_url)}" target="_blank" rel="noopener">카카오맵에서 별점·리뷰 보기</a>
+      </div>`).join("");
+  }, {
+    location: new kakao.maps.LatLng(pos.lat, pos.lng),
+    radius, size: 15,
+    sort: sort === "distance" ? kakao.maps.services.SortBy.DISTANCE
+                              : kakao.maps.services.SortBy.ACCURACY
+  });
+}
+
+render();
+loadKakao().then(readPosition).then(search).catch(say);
+</script>
+</body>
+</html>
